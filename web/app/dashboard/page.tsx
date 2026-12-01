@@ -582,7 +582,7 @@ function DashboardBody() {
                   style={{ width: `${Math.min(100, (data.subscription.used / data.subscription.limit) * 100)}%` }}
                 />
               </div>
-              <p className="text-xs text-slate-500 text-right">{data.subscription.used}/{data.subscription.limit}</p>
+              <p className="text-xs text-slate-500 text-right">{Math.min(data.subscription.used, data.subscription.limit)}/{data.subscription.limit}</p>
             </div>
             <button
               type="button"
