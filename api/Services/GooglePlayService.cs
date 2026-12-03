@@ -12,8 +12,9 @@ namespace OlympiadReady.Api.Services;
 /// </summary>
 public class GooglePlayService
 {
+    public const string WeeklyBasePlan  = "weekly";
     public const string MonthlyBasePlan = "monthly";
-    public const string AnnualBasePlan = "annual";
+    public const string AnnualBasePlan  = "annual";
 
     private readonly AndroidPublisherService? _publisher;
 
@@ -46,7 +47,10 @@ public class GooglePlayService
     public static string ProductIdFor(bool isChampion, int subjectCount) =>
         isChampion ? "champion" : $"modular_{subjectCount}";
 
-    public static string BasePlanIdFor(bool isAnnual) => isAnnual ? AnnualBasePlan : MonthlyBasePlan;
+    public static string BasePlanIdFor(string billingCycle) =>
+        billingCycle.Equals("Annual", StringComparison.OrdinalIgnoreCase) ? AnnualBasePlan :
+        billingCycle.Equals("Weekly", StringComparison.OrdinalIgnoreCase) ? WeeklyBasePlan :
+        MonthlyBasePlan;
 
     public Task<SubscriptionPurchaseV2> GetSubscriptionAsync(string purchaseToken, CancellationToken ct) =>
         Publisher.Purchases.Subscriptionsv2.Get(PackageName, purchaseToken).ExecuteAsync(ct);

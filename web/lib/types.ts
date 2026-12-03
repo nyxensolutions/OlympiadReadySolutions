@@ -78,6 +78,8 @@ export type GeneratedPaper = {
   questions: Question[];
   isMockExam?: boolean;
   patternId?: string;
+  /** True when the API has stripped explanations — free users on regular and mock papers, all Quick Tests. */
+  explanationsLocked?: boolean;
 };
 
 export type AttemptResult = {
@@ -90,6 +92,8 @@ export type AttemptResult = {
   isMockExam?: boolean;
   totalMarks?: number;
   earnedMarks?: number;
+  /** Mirrors GeneratedPaper.explanationsLocked — set to true for Quick Tests and free-tier papers/mocks. */
+  explanationsLocked?: boolean;
 };
 
 export function recommendNextDifficulty(
@@ -120,7 +124,6 @@ export type SubscriptionStatus = {
   used: number;
   limit: number;
   allowed: boolean;
-  // Free trial window (5 days for new accounts) has closed, even if free papers are left.
   trialEnded?: boolean;
   onSchoolPilot?: boolean;
   school?: { name: string; logoUrl?: string; pilotEndsAt?: string } | null;
@@ -132,6 +135,9 @@ export type SubscriptionStatus = {
   }>;
   papersLeft?: number | null;
   showUpgradeNudge?: boolean;
+  quickTestsUsed?: number;
+  quickTestsLimit?: number;
+  quickTestsLeft?: number;
 };
 
 export type CheckoutResponse = {

@@ -190,6 +190,14 @@ public class PapersController : ControllerBase
             _db.Papers.Add(paper);
             await _db.SaveChangesAsync(ct);
 
+            // Lock explanations for free users (not subscribed, not school pilot).
+            // The DB always stores full content — this only strips the response payload.
+            bool isSubscribedForSubject = await _subs.HasUnlockedSubjectAsync(user.UserId, req.Grade, req.Subject, ct);
+            bool isPilot = await _subs.IsSchoolPilotActiveAsync(user.UserId, ct);
+            bool explanationsLocked = !isSubscribedForSubject && !isPilot;
+            if (explanationsLocked)
+                foreach (var q in questions) q.Explanation = "";
+
             return Ok(new
             {
                 paperId = paper.PaperId,
@@ -197,7 +205,8 @@ public class PapersController : ControllerBase
                 subject = paper.Subject,
                 grade = paper.Grade,
                 difficulty = paper.DifficultyLevel,
-                questions
+                questions,
+                explanationsLocked
             });
         }
         catch (InvalidOperationException ex)
@@ -216,6 +225,13 @@ public class PapersController : ControllerBase
         if (paper.UserId != user.UserId) return Forbid();
 
         var questions = JsonSerializer.Deserialize<List<Question>>(paper.JsonContent) ?? new();
+
+        bool isSubscribedForSubject = await _subs.HasUnlockedSubjectAsync(user.UserId, paper.Grade, paper.Subject ?? "", ct);
+        bool isPilot = await _subs.IsSchoolPilotActiveAsync(user.UserId, ct);
+        bool explanationsLocked = !isSubscribedForSubject && !isPilot;
+        if (explanationsLocked)
+            foreach (var q in questions) q.Explanation = "";
+
         return Ok(new
         {
             paperId = paper.PaperId,
@@ -224,7 +240,8 @@ public class PapersController : ControllerBase
             grade = paper.Grade,
             difficulty = paper.DifficultyLevel,
             createdAt = paper.CreatedAt,
-            questions
+            questions,
+            explanationsLocked
         });
     }
 

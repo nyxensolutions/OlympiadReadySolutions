@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BookOpen, CheckCircle2, ChevronDown, ChevronUp, Flag, Sparkles, XCircle, MessageCircle, Send, Loader2 } from "lucide-react";
+import { BookOpen, CheckCircle2, ChevronDown, ChevronUp, Flag, Lock, Sparkles, XCircle, MessageCircle, Send, Loader2, Crown } from "lucide-react";
 import { useAuth } from "@clerk/nextjs";
 import type { Question } from "@/lib/types";
 
@@ -20,7 +20,9 @@ export function ReviewCard({
   grade,
   tutorQuota,
   simulationMode,
-  onQuotaUpdate
+  explanationsLocked,
+  onQuotaUpdate,
+  onUpgradeClick
 }: {
   question: Question;
   index: number;
@@ -30,7 +32,9 @@ export function ReviewCard({
   grade?: number;
   tutorQuota?: { hasPaidAccess: boolean; freeChatsUsed: number } | null;
   simulationMode?: boolean;
+  explanationsLocked?: boolean;
   onQuotaUpdate?: (newCount: number) => void;
+  onUpgradeClick?: () => void;
 }) {
   const correct = userAnswer === question.answer;
   const unanswered = userAnswer === null;
@@ -204,20 +208,32 @@ export function ReviewCard({
 
         {/* Action Buttons Row */}
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setOpen((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-50 px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-100"
-          >
-            {open ? (
-              <>Hide explanation <ChevronUp className="h-4 w-4" /></>
-            ) : (
-              <>Show explanation <ChevronDown className="h-4 w-4" /></>
-            )}
-          </button>
-          
-          {!simulationMode && (
-            <div 
+          {explanationsLocked ? (
+            <button
+              type="button"
+              onClick={() => setOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-50 px-3 py-1.5 text-sm font-medium text-slate-500 transition hover:bg-slate-100"
+            >
+              <Lock className="h-4 w-4" />
+              {open ? "Hide explanation" : "Show explanation"}
+              {open ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-slate-50 px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-100"
+            >
+              {open ? (
+                <>Hide explanation <ChevronUp className="h-4 w-4" /></>
+              ) : (
+                <>Show explanation <ChevronDown className="h-4 w-4" /></>
+              )}
+            </button>
+          )}
+
+          {!simulationMode && !explanationsLocked && (
+            <div
               title={isFreeLimitReached ? "You've used all 5 free AI Tutor chats. Subscribe to any subject to continue." : undefined}
             >
               <button
@@ -237,27 +253,46 @@ export function ReviewCard({
         </div>
 
         {open && (
-          <div className={`mt-3 rounded-xl border p-4 text-sm leading-relaxed ${
-            correct
-              ? "border-emerald-200 bg-emerald-50 text-emerald-900"
-              : "border-indigo-200 bg-indigo-50 text-indigo-900"
-          }`}>
-            <div className="mb-2 flex items-center gap-1.5">
-              <Sparkles className={`h-3.5 w-3.5 ${correct ? "text-emerald-600" : "text-brand-600"}`} />
-              <span className={`text-xs font-bold uppercase tracking-wide ${
-                correct ? "text-emerald-700" : "text-brand-700"
-              }`}>
-                AI Explanation
-              </span>
+          explanationsLocked ? (
+            <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
+              <div className="flex items-center gap-2 text-slate-500">
+                <Lock className="h-4 w-4 shrink-0" />
+                <span className="font-semibold text-slate-700">Explanation locked</span>
+              </div>
+              <p className="mt-1.5 text-slate-500">
+                Unlock step-by-step explanations for every question by subscribing to this subject.
+              </p>
+              <button
+                type="button"
+                onClick={onUpgradeClick}
+                className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-brand-700"
+              >
+                <Crown className="h-3.5 w-3.5" /> Unlock explanations
+              </button>
             </div>
-            {isImageOption(question.explanation ?? "") ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={question.explanation} alt="Explanation diagram"
-                className="mt-1 max-h-40 rounded-xl object-contain border border-slate-200 bg-slate-50 p-1" />
-            ) : (
-              <p>{question.explanation}</p>
-            )}
-          </div>
+          ) : (
+            <div className={`mt-3 rounded-xl border p-4 text-sm leading-relaxed ${
+              correct
+                ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                : "border-indigo-200 bg-indigo-50 text-indigo-900"
+            }`}>
+              <div className="mb-2 flex items-center gap-1.5">
+                <Sparkles className={`h-3.5 w-3.5 ${correct ? "text-emerald-600" : "text-brand-600"}`} />
+                <span className={`text-xs font-bold uppercase tracking-wide ${
+                  correct ? "text-emerald-700" : "text-brand-700"
+                }`}>
+                  AI Explanation
+                </span>
+              </div>
+              {isImageOption(question.explanation ?? "") ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={question.explanation} alt="Explanation diagram"
+                  className="mt-1 max-h-40 rounded-xl object-contain border border-slate-200 bg-slate-50 p-1" />
+              ) : (
+                <p>{question.explanation}</p>
+              )}
+            </div>
+          )
         )}
 
         {/* AI Tutor Chat Window */}

@@ -246,7 +246,7 @@ export default function MockExamsPage() {
                     href="/dashboard"
                     className="inline-flex items-center gap-1 text-xs font-semibold bg-brand-600 text-white px-3 py-1.5 rounded-lg hover:bg-brand-700 transition"
                   >
-                    Upgrade — ₹77/month →
+                    Upgrade — from ₹49/week →
                   </a>
                   <span className="inline-flex items-center text-xs text-amber-700">
                     ₹129/subject/month — cancel anytime
@@ -277,7 +277,7 @@ export default function MockExamsPage() {
                   <div className="flex-1">
                     <h3 className="font-bold text-sm sm:text-base mb-1 tracking-tight">AI-Powered Adaptive Mock Exams</h3>
                     <p className="text-xs text-brand-100 leading-relaxed font-medium">
-                      <span className="font-extrabold text-yellow-300">Free tier includes 3 full exams. Upgraded users get 7 fresh exams/week per subject.</span> Our advanced AI dynamically curates and generates high-fidelity questions tailored to your class, skills, and subjects. Practice with limitless fresh scenarios calibrated to official Olympiad syllabi!
+                      <span className="font-extrabold text-yellow-300">Free tier includes 1 full exam. Upgraded users get 7 fresh exams/week per subject.</span> Our advanced AI dynamically curates and generates high-fidelity questions tailored to your class, skills, and subjects. Practice with limitless fresh scenarios calibrated to official Olympiad syllabi!
                     </p>
                   </div>
                 </div>

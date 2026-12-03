@@ -386,6 +386,10 @@ namespace OlympiadReady.Api.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("SubTopic")
                         .HasMaxLength(150)
                         .HasColumnType("nvarchar(150)");
@@ -746,6 +750,9 @@ namespace OlympiadReady.Api.Migrations
                     b.Property<string>("FullName")
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
+
+                    b.Property<int>("QuickTestsUsed")
+                        .HasColumnType("int");
 
                     b.Property<Guid?>("SchoolId")
                         .HasColumnType("uniqueidentifier");

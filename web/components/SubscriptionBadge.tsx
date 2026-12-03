@@ -41,7 +41,7 @@ export function SubscriptionBadge({ status }: { status: SubscriptionStatus | nul
         ? status.tier
         : status.used >= status.limit
           ? "Upgrade to unlock"
-          : `${status.limit - status.used} free paper${status.limit - status.used === 1 ? "" : "s"} left`}
+          : (() => { const left = Math.max(0, status.limit - status.used); return `${left} free paper${left === 1 ? "" : "s"} left`; })()}
     </Link>
   );
 }

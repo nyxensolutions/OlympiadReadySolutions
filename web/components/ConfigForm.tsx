@@ -239,16 +239,21 @@ export function ConfigForm({
       if (!res.ok) {
         let errMsg = `Request failed (${res.status})`;
         try {
-            const data = await res.json();
-            if (data.errors) {
+          const text = await res.text();
+          if (text) {
+            try {
+              const data = JSON.parse(text);
+              if (data.errors) {
                 console.error("Validation errors in generate:", data.errors);
                 errMsg = JSON.stringify(data.errors);
-            } else {
+              } else {
                 errMsg = data.message || data.title || errMsg;
+              }
+            } catch {
+              errMsg = text;
             }
-        } catch {
-            errMsg = (await res.text()) || errMsg;
-        }
+          }
+        } catch { /* ignore read failure */ }
         throw new Error(errMsg);
       }
       const paper: GeneratedPaper = await res.json();
@@ -449,22 +454,35 @@ export function ConfigForm({
         </p>
       </div>
 
-      {/* Mistakes Only Toggle */}
-      <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-white/60 backdrop-blur-sm px-4 py-3 shadow-sm hover:bg-slate-50/80 transition-colors">
+      {/* Mistakes Only Toggle — paid users only */}
+      <div
+        className={`mt-5 flex items-start gap-3 rounded-xl border px-4 py-3 shadow-sm transition-colors ${
+          isCurrentUnlocked
+            ? "cursor-pointer border-slate-200 bg-white/60 backdrop-blur-sm hover:bg-slate-50/80"
+            : "border-slate-200 bg-slate-50/60 opacity-70 cursor-pointer hover:opacity-90"
+        }`}
+        onClick={() => {
+          if (!isCurrentUnlocked) {
+            onRequiresUpgrade?.();
+          } else {
+            setMistakesOnly((v) => !v);
+          }
+        }}
+      >
         <div className="relative mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center">
-          <input
-            type="checkbox"
-            checked={mistakesOnly}
-            onChange={(e) => setMistakesOnly(e.target.checked)}
-            className="peer sr-only"
-          />
-          <div className={`h-5 w-5 rounded border-2 transition ${mistakesOnly ? "border-brand-600 bg-brand-600" : "border-slate-300 bg-white"}`}>
-            {mistakesOnly && (
-              <svg className="h-full w-full p-0.5 text-white" viewBox="0 0 12 12" fill="none">
-                <path d="M2 6l3 3 5-5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-              </svg>
-            )}
-          </div>
+          {isCurrentUnlocked ? (
+            <div className={`h-5 w-5 rounded border-2 transition ${mistakesOnly ? "border-brand-600 bg-brand-600" : "border-slate-300 bg-white"}`}>
+              {mistakesOnly && (
+                <svg className="h-full w-full p-0.5 text-white" viewBox="0 0 12 12" fill="none">
+                  <path d="M2 6l3 3 5-5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
+                </svg>
+              )}
+            </div>
+          ) : (
+            <svg className="h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+            </svg>
+          )}
         </div>
         <div>
           <div className="flex items-center gap-1.5">
@@ -472,12 +490,17 @@ export function ConfigForm({
             <span className="rounded-full bg-red-100 px-2 py-0.5 text-[9px] font-bold text-red-700 uppercase tracking-wide">
               Review Mode
             </span>
+            {!isCurrentUnlocked && (
+              <span className="rounded-full bg-achiever-50 px-2 py-0.5 text-[9px] font-bold text-achiever-700 uppercase tracking-wide">
+                Pro
+              </span>
+            )}
           </div>
           <p className="mt-0.5 text-xs text-slate-500">
             Generate a targeted set focusing entirely on questions you previously got wrong.
           </p>
         </div>
-      </label>
+      </div>
 
       {/* Simulation mode toggle */}
       <label className="mt-3 flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-white/60 backdrop-blur-sm px-4 py-3 shadow-sm hover:bg-slate-50/80 transition-colors">

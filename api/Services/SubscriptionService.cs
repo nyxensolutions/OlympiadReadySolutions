@@ -7,9 +7,10 @@ namespace OlympiadReady.Api.Services;
 
 public class SubscriptionService
 {
-    public const int GlobalFreeAttemptsLimit = 3;
+    public const int GlobalFreeAttemptsLimit = 1;
+    public const int GlobalFreeQuickTestsLimit = 5;
 
-    // All users now share the same 3-paper free limit (legacy 15-paper grace period ended Nov 2026).
+    // All users share the same 1-paper free limit (Olympiad season, Nov 2026+).
     public static int GetEffectiveLimit(User user) => GlobalFreeAttemptsLimit;
 
     // Retained for backward-compat/analytics on the per-subscription counter; no longer the AI gate.
@@ -323,6 +324,25 @@ public class SubscriptionService
         }
     }
 
+    /// <summary>Returns true if the user has not exhausted their Quick Test allowance.</summary>
+    public async Task<bool> CanTakeQuickTestAsync(Guid userId, CancellationToken ct = default)
+    {
+        var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.UserId == userId, ct);
+        return user != null && user.QuickTestsUsed < GlobalFreeQuickTestsLimit;
+    }
+
+    /// <summary>
+    /// Atomically increments QuickTestsUsed. Returns true if the increment succeeded
+    /// (user was still under the limit), false if already at the cap.
+    /// </summary>
+    public async Task<bool> RecordQuickTestUsageAsync(Guid userId, CancellationToken ct = default)
+    {
+        int rows = await _db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE Users SET QuickTestsUsed = QuickTestsUsed + 1 WHERE UserId = {userId} AND QuickTestsUsed < {GlobalFreeQuickTestsLimit}",
+            ct);
+        return rows == 1;
+    }
+
     /// <summary>
     /// Unlocks a specific subject for a user for a given number of days.
     /// </summary>
@@ -470,6 +490,8 @@ public class SubscriptionService
         // Nudge free users when they have exactly 1 paper left and trial is still open.
         bool showUpgradeNudge = !isPaidUser && papersLeft == 1 && !trialEnded;
 
+        int quickTestsUsed = user?.QuickTestsUsed ?? 0;
+
         return new
         {
             tier,
@@ -490,7 +512,10 @@ public class SubscriptionService
             aiCreditsLimit = aiBudget,
             activeUnlocks = activeSubs,
             papersLeft = isPaidUser ? (int?)null : papersLeft,
-            showUpgradeNudge
+            showUpgradeNudge,
+            quickTestsUsed,
+            quickTestsLimit = GlobalFreeQuickTestsLimit,
+            quickTestsLeft = Math.Max(0, GlobalFreeQuickTestsLimit - quickTestsUsed)
         };
     }
 }

@@ -91,7 +91,9 @@ public class GooglePlayBillingController : ControllerBase
         if (isChampion && alreadyActive.Count == subjectsToCheck.Count)
             return BadRequest($"You already have an active Champion subscription for Class {req.Grade}.");
 
-        bool isAnnual = string.Equals(req.BillingCycle, "Annual", StringComparison.OrdinalIgnoreCase);
+        bool isWeekly = string.Equals(req.BillingCycle, "Weekly", StringComparison.OrdinalIgnoreCase);
+        if (isChampion && isWeekly)
+            return BadRequest("Champion plan is not available on weekly billing.");
         var pricing = _pricing.CalculatePrice(req.BillingCycle, req.Subjects);
 
         var tx = new PaymentTransaction
@@ -106,7 +108,7 @@ public class GooglePlayBillingController : ControllerBase
             Subjects = isChampion ? "All" : string.Join(",", req.Subjects),
             Days = pricing.Days,
             GoogleProductId = GooglePlayService.ProductIdFor(isChampion, req.Subjects.Count),
-            GoogleBasePlanId = GooglePlayService.BasePlanIdFor(isAnnual),
+            GoogleBasePlanId = GooglePlayService.BasePlanIdFor(req.BillingCycle ?? "Monthly"),
             CreatedAt = DateTime.UtcNow,
         };
         _db.PaymentTransactions.Add(tx);

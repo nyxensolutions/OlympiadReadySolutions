@@ -24,6 +24,11 @@ public class User
     public int FreeAiTutorChatsUsed { get; set; }
 
     /// <summary>
+    /// Tracks how many Quick Tests (5-question samplers) a free user has taken. Max 5.
+    /// </summary>
+    public int QuickTestsUsed { get; set; }
+
+    /// <summary>
     /// Account-wide AI generation credits consumed in the current billing period.
     /// A standard (Foundation/Advanced) generation costs 1 credit; an Olympiad
     /// generation costs 2 (it runs on the more expensive model). Reset every 30 days.

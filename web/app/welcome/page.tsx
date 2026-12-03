@@ -83,7 +83,7 @@ export default function WelcomePage() {
           <div>
             <p className="text-sm font-semibold text-amber-900">Want unlimited practice?</p>
             <p className="text-xs text-amber-700 mt-0.5">
-              Upgrade to Pro for just <span className="font-bold">₹129/subject/month</span> — unlimited papers, all subjects, priority support.
+              Upgrade to Pro from just <span className="font-bold">₹49/subject/week</span> — unlimited papers, all subjects, priority support.
             </p>
           </div>
         </div>
@@ -107,7 +107,7 @@ export default function WelcomePage() {
         </div>
 
         <p className="mt-4 text-center text-xs text-slate-400">
-          No credit card needed. Start with 3 free papers, upgrade any time.
+          No credit card needed. Start with 1 free paper, upgrade any time.
         </p>
       </div>
     </div>

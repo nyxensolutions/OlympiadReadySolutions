@@ -70,7 +70,7 @@ public class BrevoEmailService : IEmailService
                     <div style=""display:flex;align-items:flex-start;margin-bottom:16px;"">
                         <span style=""font-size:22px;margin-right:14px;"">📝</span>
                         <div>
-                            <strong style=""color:#1e293b;"">3 Free Practice Papers</strong>
+                            <strong style=""color:#1e293b;"">1 Free Practice Paper</strong>
                             <p style=""margin:4px 0 0;font-size:14px;color:#64748b;"">AI-powered tests for IMO, ISO (NSO), IEO, IGKO, Spell Bee & more — any class, any subject. Retake any paper as many times as you like; retakes don't use your free quota.</p>
                         </div>
                     </div>
@@ -653,7 +653,7 @@ public class BrevoEmailService : IEmailService
         {
             sender = new { name = _senderName, email = _senderEmail },
             to = new[] { new { email = toEmail, name = firstName } },
-            subject = $"{firstName}, you've used your 3 free papers — keep the streak going 🚀",
+            subject = $"{firstName}, you've used your free paper — keep the streak going 🚀",
             htmlContent
         };
         try

@@ -408,7 +408,12 @@ public class MockExamsController : ControllerBase
         // AI credit reservation and reconciliation already happened per-section above via
         // TryReserveAiGenerationAsync / ReconcileAiGenerationAsync. RecordOnlineTestGenerationAsync
         // is intentionally NOT called here — it manages FreeAttemptsUsed which belongs to practice
-        // papers, not mock exams. Mock exams have their own independent 3-lifetime / 7-weekly quota.
+        // papers, not mock exams. Mock exams have their own independent 1-lifetime / 7-weekly quota.
+
+        // Lock explanations for free users. DB already has the full content.
+        bool explanationsLocked = !isSubscribed && !onSchoolPilot;
+        if (explanationsLocked)
+            foreach (var q in finalQuestions) q.Explanation = "";
 
         return Ok(new
         {
@@ -420,7 +425,8 @@ public class MockExamsController : ControllerBase
             isMockExam = true,
             patternId = req.PatternId,
             totalTimeMinutes = req.TotalTimeMinutes,
-            questions = finalQuestions
+            questions = finalQuestions,
+            explanationsLocked
         });
     }
 }

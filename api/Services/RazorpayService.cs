@@ -49,24 +49,36 @@ public class RazorpayService
     }
 
     // ── Subscription pricing ───────────────────────────────────────────────
-    // ₹129 per subject per month, 10% off for 3+ subjects in one purchase.
+    // Weekly = ₹49/subject/week (Exam Booster, 7 days, Razorpay weekly recurring).
+    // Monthly = ₹129/subject/month, 10% off for 3+ subjects in one purchase.
     // Annual = monthly × 8, EXCEPT Champion (All Subjects) = fixed ₹3,999/yr.
     // Send "All" in subjects list to trigger the Champion flat tier.
     public (int AmountInPaise, string Currency, int Days, string DisplayName) CalculatePrice(string billingCycle, List<string> subjects)
     {
-        var isAnnual  = string.Equals(billingCycle, "Annual", StringComparison.OrdinalIgnoreCase);
-        var days      = isAnnual ? 365 : 30;
-        string cycleLabel = isAnnual ? "Annual" : "Monthly";
+        var isAnnual  = string.Equals(billingCycle, "Annual",  StringComparison.OrdinalIgnoreCase);
+        var isWeekly  = string.Equals(billingCycle, "Weekly",  StringComparison.OrdinalIgnoreCase);
+        var isMonthly = !isAnnual && !isWeekly;
 
-        // Champion (All-Subjects) flat tier — ₹649/mo · ₹3,999/yr
+        // Champion not available on weekly — weekly is per-subject only
         if (subjects.Contains("All", StringComparer.OrdinalIgnoreCase))
         {
+            if (isWeekly) throw new ArgumentException("Champion (All Subjects) is not available as a weekly plan.");
             int amount = isAnnual ? 399900 : 64900;
-            return (amount, "INR", days, $"Champion — All Subjects · {cycleLabel}");
+            string champLabel = isAnnual ? "Annual" : "Monthly";
+            return (amount, "INR", isAnnual ? 365 : 30, $"Champion — All Subjects · {champLabel}");
         }
 
-        // Linear per-subject: 10% off for 3+. ₹129/subject/month.
         int count = subjects.Count > 0 ? subjects.Count : 1;
+
+        // Weekly Exam Booster: ₹49/subject/week, no multi-subject discount
+        if (isWeekly)
+        {
+            int weeklyRupees = 49 * count;
+            string subjectLabelW = count == 1 ? subjects[0] : $"{count} Subjects";
+            return (weeklyRupees * 100, "INR", 7, $"{subjectLabelW} · Weekly");
+        }
+
+        // Monthly / Annual: ₹129/subject/month, 10% off for 3+
         const decimal pricePerSubject = 129m;
         decimal multiplier = count >= 3 ? 0.90m : 1.0m;
 
@@ -76,7 +88,8 @@ public class RazorpayService
 
         string discount     = count >= 3 ? " (10% off)" : "";
         string subjectLabel = count == 1 ? subjects[0] : $"{count} Subjects{discount}";
-        return (amount2, "INR", days, $"{subjectLabel} · {cycleLabel}");
+        string cycleLabel   = isAnnual ? "Annual" : "Monthly";
+        return (amount2, "INR", isAnnual ? 365 : 30, $"{subjectLabel} · {cycleLabel}");
     }
 
     // ── Per-PDF batch pricing helpers ─────────────────────────────────────

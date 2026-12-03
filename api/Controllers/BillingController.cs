@@ -135,24 +135,114 @@ public class BillingController : ControllerBase
         var user = await _users.GetOrSyncAsync(User, ct);
         bool isChampion = req.Subjects.Contains("All", StringComparer.OrdinalIgnoreCase);
 
-        // For Champion, check that user doesn't already have all subjects active
-        var subjectsToCheck = isChampion ? AllSubjectsForGrade(req.Grade) : req.Subjects;
-        var alreadyActive   = new List<string>();
-        foreach (var subject in subjectsToCheck)
+        // Days in the new billing cycle — used to determine upgrade vs same-tier
+        int newPlanDays = string.Equals(req.BillingCycle, "Annual",  StringComparison.OrdinalIgnoreCase) ? 365
+                        : string.Equals(req.BillingCycle, "Weekly",  StringComparison.OrdinalIgnoreCase) ? 7
+                        : 30;
+
+        if (isChampion)
         {
-            if (await _subs.HasUnlockedSubjectAsync(user.UserId, req.Grade, subject, ct))
-                alreadyActive.Add(subject);
+            // Block only if user already has an active Champion subscription (not individual subs)
+            var champSubIds = await _db.PaymentTransactions
+                .Where(t => t.UserId == user.UserId && t.Grade == req.Grade
+                         && t.Subjects == "All" && t.Status == "Success"
+                         && !string.IsNullOrEmpty(t.RazorpaySubscriptionId))
+                .Select(t => t.RazorpaySubscriptionId!)
+                .ToListAsync(ct);
+
+            if (champSubIds.Any())
+            {
+                bool champStillActive = await _db.Subscriptions
+                    .AnyAsync(s => s.UserId == user.UserId && s.Grade == req.Grade
+                               && champSubIds.Contains(s.RazorpaySubscriptionId!)
+                               && s.EndDate > DateTime.UtcNow, ct);
+                if (champStillActive)
+                    return BadRequest($"You already have an active Champion subscription for Class {req.Grade}.");
+            }
+
+            // Cancel any individual auto-renewing subscriptions for this grade —
+            // they would become redundant and double-charge the user going forward.
+            var individualAutoRenewing = await _db.Subscriptions
+                .Where(s => s.UserId == user.UserId && s.Grade == req.Grade
+                         && s.IsAutoRenewing && s.RazorpaySubscriptionId != null
+                         && s.EndDate > DateTime.UtcNow)
+                .ToListAsync(ct);
+
+            foreach (var grp in individualAutoRenewing
+                .Where(s => s.RazorpaySubscriptionId != null)
+                .GroupBy(s => s.RazorpaySubscriptionId))
+            {
+                try { await _razorpay.CancelSubscriptionAsync(grp.Key!, ct); }
+                catch (Exception ex) { _log.LogWarning(ex, "Could not cancel individual sub {SubId} during Champion upgrade", grp.Key); }
+                foreach (var s in grp) s.IsAutoRenewing = false;
+            }
+            if (individualAutoRenewing.Any()) await _db.SaveChangesAsync(ct);
         }
-        if (!isChampion && alreadyActive.Count > 0)
-            return BadRequest($"You already have an active subscription for Class {req.Grade} {alreadyActive[0]}.");
-        if (isChampion && alreadyActive.Count == subjectsToCheck.Count)
-            return BadRequest($"You already have an active Champion subscription for Class {req.Grade}.");
+        else
+        {
+            // For non-Champion: determine which requested subjects are already covered
+            // by an equal-or-longer active plan (same/downgrade) vs shorter plan (upgrade).
+            var subjectsToSkip    = new List<string>();
+            var subIdsToCancel    = new List<string>();
+
+            foreach (var subject in req.Subjects)
+            {
+                if (!await _subs.HasUnlockedSubjectAsync(user.UserId, req.Grade, subject, ct))
+                    continue; // Not active — include in purchase
+
+                // Find the active sub with the furthest end date for this subject
+                var existingSub = await _db.Subscriptions
+                    .Where(s => s.UserId == user.UserId && s.Grade == req.Grade
+                             && s.Subject == subject && s.EndDate > DateTime.UtcNow)
+                    .OrderByDescending(s => s.EndDate)
+                    .FirstOrDefaultAsync(ct);
+
+                if (existingSub == null) continue;
+
+                int approxExistingDays = (int)(existingSub.EndDate - existingSub.StartDate).TotalDays;
+
+                if (newPlanDays > approxExistingDays)
+                {
+                    // Upgrade path (e.g. weekly → monthly): allow, but cancel the existing auto-renew
+                    if (existingSub.IsAutoRenewing && !string.IsNullOrEmpty(existingSub.RazorpaySubscriptionId))
+                        subIdsToCancel.Add(existingSub.RazorpaySubscriptionId!);
+                }
+                else
+                {
+                    // Same tier or downgrade: skip this subject
+                    subjectsToSkip.Add(subject);
+                }
+            }
+
+            // Cancel auto-renewing subs for subjects being upgraded
+            foreach (var subId in subIdsToCancel.Distinct())
+            {
+                try
+                {
+                    await _razorpay.CancelSubscriptionAsync(subId, ct);
+                    var subs = await _db.Subscriptions.Where(s => s.RazorpaySubscriptionId == subId).ToListAsync(ct);
+                    foreach (var s in subs) s.IsAutoRenewing = false;
+                }
+                catch (Exception ex) { _log.LogWarning(ex, "Could not cancel sub {SubId} during upgrade", subId); }
+            }
+            if (subIdsToCancel.Any()) await _db.SaveChangesAsync(ct);
+
+            // Keep only subjects not already covered at equal/higher tier
+            req.Subjects = req.Subjects
+                .Where(s => !subjectsToSkip.Contains(s, StringComparer.OrdinalIgnoreCase))
+                .ToList();
+
+            if (req.Subjects.Count == 0)
+                return BadRequest("You already have active subscriptions for all requested subjects at the same or higher tier.");
+        }
 
         try
         {
             var pricing = _razorpay.CalculatePrice(req.BillingCycle, req.Subjects);
-            
-            string interval = string.Equals(req.BillingCycle, "Annual", StringComparison.OrdinalIgnoreCase) ? "yearly" : "monthly";
+
+            string interval = string.Equals(req.BillingCycle, "Annual", StringComparison.OrdinalIgnoreCase) ? "yearly"
+                            : string.Equals(req.BillingCycle, "Weekly", StringComparison.OrdinalIgnoreCase) ? "weekly"
+                            : "monthly";
             var planId = await _razorpay.CreateDynamicPlanAsync(pricing.AmountInPaise, pricing.Currency, interval, pricing.DisplayName, ct);
             
             var subId = await _razorpay.CreateSubscriptionAsync(planId, user.UserId, pricing.DisplayName, ct);

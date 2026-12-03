@@ -65,7 +65,8 @@ export function TestArena({
       flagged,
       timeTakenSeconds: timeTaken,
       config,
-      isMockExam: paper.isMockExam
+      isMockExam: paper.isMockExam,
+      explanationsLocked: paper.explanationsLocked
     });
   };
 

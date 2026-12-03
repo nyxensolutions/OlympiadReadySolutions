@@ -427,7 +427,7 @@ function TopicsBody() {
               },
               {
                 q: "What if I use all my free attempts?",
-                a: "Once you hit your 3-paper free limit, subscribe to any subject for ₹129/month to continue with unlimited practice and AI-fresh questions.",
+                a: "Once you hit your 1-paper free limit, subscribe to any subject from ₹49/week to continue with unlimited practice and AI-fresh questions.",
               },
               {
                 q: "Do I have to subscribe to all subjects?",

@@ -1,7 +1,7 @@
 export const LANDING_FAQS = [
   {
     q: "Is OlympiadReady free to use?",
-    a: "Yes. Every student gets 3 free practice papers across any subject and class, plus 5 free AI chatbot sessions — no credit card required. Paid plans unlock unlimited practice for ₹129 per subject per month."
+    a: "Yes. Every student gets 1 free practice paper to try the platform, plus 5 free Quick Tests and 5 free AI chatbot sessions — no credit card required. Paid plans start from ₹49 per subject per week (or ₹129 per subject per month) and unlock unlimited practice."
   },
   {
     q: "Which Olympiads does OlympiadReady cover?",

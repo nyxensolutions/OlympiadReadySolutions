@@ -531,7 +531,7 @@ function DashboardBody() {
             <div className="flex-1 min-w-0">
               <p className="text-sm font-bold text-orange-900">Unlock unlimited practice papers</p>
               <p className="text-xs text-orange-700 mt-0.5">
-                ₹129/subject/month · Champion plan (all subjects) ₹649/month · Cancel anytime.
+                From ₹49/week · ₹129/subject/month · Champion (all subjects) ₹649/month · Cancel anytime.
               </p>
             </div>
             <button
@@ -569,7 +569,7 @@ function DashboardBody() {
               }`}>
                 {data.subscription.limit - data.subscription.used <= 0 || data.subscription.trialEnded
                   ? "Upgrade to continue practising with unlimited AI-generated papers."
-                  : `${data.subscription.limit - data.subscription.used} paper${data.subscription.limit - data.subscription.used === 1 ? "" : "s"} remaining — unlock unlimited practice for ₹129/subject/month.`}
+                  : `${data.subscription.limit - data.subscription.used} paper${data.subscription.limit - data.subscription.used === 1 ? "" : "s"} remaining — unlock unlimited practice from ₹49/week.`}
               </p>
             </div>
             {/* Progress bar */}

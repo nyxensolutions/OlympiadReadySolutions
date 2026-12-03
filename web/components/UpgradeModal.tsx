@@ -34,7 +34,7 @@ export function UpgradeModal({
   const [error, setError] = useState<string | null>(null);
 
   const [grade, setGrade] = useState<number>(initialGrade || 5);
-  const [billingCycle, setBillingCycle] = useState<"Monthly" | "Annual">("Monthly");
+  const [billingCycle, setBillingCycle] = useState<"Weekly" | "Monthly" | "Annual">("Monthly");
   // Default to "All Subjects" so price shows immediately — if a specific subject
   // is passed (e.g. opening from Math practice), pre-select that instead.
   const [selectedSubjects, setSelectedSubjects] = useState<string[]>(
@@ -89,31 +89,40 @@ export function UpgradeModal({
   }
 
   // Calculate Prices Locally — must match backend RazorpayService.CalculatePrice exactly.
+  // Weekly (Exam Booster): ₹49/subject/week — not available for Champion.
   // Champion (All subjects): ₹649/mo · ₹3,999/yr (fixed).
   // Linear: ₹129/subject/month, 10% off for 3+, annual = monthly × 8.
-  const isAnnual = billingCycle === "Annual";
+  const isAnnual  = billingCycle === "Annual";
+  const isWeekly  = billingCycle === "Weekly";
   const count = isAllSelected ? availableSubjects.length : selectedSubjects.length;
 
-  const isChampion = isAllSelected;
+  // If weekly is selected, Champion is not available — treat as 0 subjects selected
+  const isChampion = isAllSelected && !isWeekly;
+  const weeklyBlockedForChampion = isAllSelected && isWeekly;
   let price = 0;
-  let originalPrice = 0; // vs monthly × 12 for savings display
   let monthlyEquiv = 0;  // shown as "= ₹X/month" anchor under annual price
 
-  if (isChampion) {
+  if (weeklyBlockedForChampion) {
+    price = 0; // show "select specific subjects" message
+  } else if (isChampion) {
     price        = isAnnual ? 3999 : 649;
     monthlyEquiv = isAnnual ? Math.round(3999 / 12) : 0;
   } else if (count > 0) {
-    const perSubject = 129;
-    const discount   = count >= 3 ? 0.90 : 1.0;
-    const monthly    = Math.ceil(count * perSubject * discount);
-    price        = isAnnual ? monthly * 8 : monthly;
-    monthlyEquiv = isAnnual ? Math.round(price / 12) : 0;
+    if (isWeekly) {
+      price = 49 * count;
+    } else {
+      const perSubject = 129;
+      const discount   = count >= 3 ? 0.90 : 1.0;
+      const monthly    = Math.ceil(count * perSubject * discount);
+      price        = isAnnual ? monthly * 8 : monthly;
+      monthlyEquiv = isAnnual ? Math.round(price / 12) : 0;
+    }
   }
 
   if (!open) return null;
 
   async function startCheckout() {
-    if (count === 0) {
+    if (weeklyBlockedForChampion || count === 0) {
       setError("Please select at least one subject.");
       return;
     }
@@ -309,6 +318,14 @@ export function UpgradeModal({
                 <div className="flex justify-center">
                   <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-1">
                     <button
+                      onClick={() => setBillingCycle("Weekly")}
+                      className={`rounded-md px-3 py-1 text-xs font-medium transition-all ${
+                        billingCycle === "Weekly" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      Weekly
+                    </button>
+                    <button
                       onClick={() => setBillingCycle("Monthly")}
                       className={`rounded-md px-3 py-1 text-xs font-medium transition-all ${
                         billingCycle === "Monthly" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
@@ -332,18 +349,32 @@ export function UpgradeModal({
 
                 {/* Pricing Display */}
                 <div className="my-auto py-4 text-center">
-                  <div className="flex items-end justify-center gap-1.5">
-                    <span className="text-3xl font-bold text-slate-900">₹{price}</span>
-                    <span className="text-sm font-medium text-slate-500 mb-0.5">/ {billingCycle === "Annual" ? "yr" : "mo"}</span>
-                  </div>
-                  {isAnnual && monthlyEquiv > 0 && (
-                    <p className="mt-0.5 text-xs font-semibold text-brand-600">= ₹{monthlyEquiv}/month</p>
+                  {weeklyBlockedForChampion ? (
+                    <p className="text-sm text-slate-500">
+                      Weekly plan is per-subject only.
+                      <br />Select specific subjects below.
+                    </p>
+                  ) : (
+                    <>
+                      <div className="flex items-end justify-center gap-1.5">
+                        <span className="text-3xl font-bold text-slate-900">₹{price > 0 ? price : "—"}</span>
+                        <span className="text-sm font-medium text-slate-500 mb-0.5">
+                          / {isAnnual ? "yr" : isWeekly ? "wk" : "mo"}
+                        </span>
+                      </div>
+                      {isWeekly && count > 0 && (
+                        <p className="mt-0.5 text-xs font-semibold text-brand-600">₹49 × {count} subject{count > 1 ? "s" : ""} · 7-day access</p>
+                      )}
+                      {isAnnual && monthlyEquiv > 0 && (
+                        <p className="mt-0.5 text-xs font-semibold text-brand-600">= ₹{monthlyEquiv}/month</p>
+                      )}
+                    </>
                   )}
                 </div>
 
                 {/* Actions & CTA */}
                 <div>
-                  {count === 0 ? (
+                  {weeklyBlockedForChampion || count === 0 ? (
                     <p className="text-center text-sm text-slate-400 py-2">
                       ← Select a subject to see pricing
                     </p>
@@ -362,7 +393,7 @@ export function UpgradeModal({
                         )}
                       </button>
                       <p className="text-center text-[10px] font-medium text-slate-500">
-                        Auto-renews every {billingCycle === "Annual" ? "year" : "month"}. Cancel anytime.
+                        Auto-renews every {isAnnual ? "year" : isWeekly ? "week" : "month"}. Cancel anytime.
                       </p>
                     </div>
                   )}

@@ -20,13 +20,16 @@ function formatDuration(seconds: number): string {
 export function ResultsScreen({
   result,
   simulationMode = false,
-  onRestart
+  onRestart,
+  onUpgradeClick
 }: {
   result: AttemptResult;
   simulationMode?: boolean;
   onRestart: () => void;
+  onUpgradeClick?: () => void;
 }) {
   const { paperId, questions, userAnswers, flagged, timeTakenSeconds, config } = result;
+  const isQuickTest = paperId === "";
   const { getToken } = useAuth();
   const score = questions.reduce(
     (acc, q, i) => acc + (userAnswers[i] === q.answer ? 1 : 0),
@@ -108,6 +111,7 @@ export function ResultsScreen({
     const capturedPct = pct;
     const capturedConfig = config;
     const capturedQuestions = questions;
+    const capturedIsQuickTest = capturedPaperId === "";
 
     // Track test completion in Umami
     Analytics.testCompleted({
@@ -119,34 +123,36 @@ export function ResultsScreen({
       timeTakenSeconds: capturedTime,
     });
 
-    (async () => {
-      const token = await getToken();
-      try {
-        await fetch(`${API_URL}/api/tests/submit`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(token ? { Authorization: `Bearer ${token}` } : {})
-          },
-          body: JSON.stringify({
-            paperId: capturedPaperId,
-            answers: capturedAnswers,
-            timeTakenSeconds: capturedTime
-          })
-        });
-        // Check for first-test badge
-        const prevCount = Number(localStorage.getItem("testCount") ?? "0");
-        const newCount = prevCount + 1;
-        localStorage.setItem("testCount", String(newCount));
-        if (prevCount === 0) setBadgeEarned("🚀 First Step badge earned! Check your achievements on the dashboard.");
-        else if (newCount === 5) setBadgeEarned("🔁 On a Roll badge earned! You've completed 5 tests.");
-        else if (newCount === 10) setBadgeEarned("💪 Dedicated badge earned! 10 tests done.");
-        else if (capturedPct >= 90) setBadgeEarned("🎯 Sharpshooter badge earned! Great score!");
-        else if (capturedPct === 100) setBadgeEarned("⭐ Perfect Score badge earned!");
-      } catch (e) {
-        console.warn("Test submit failed:", e);
-      }
-    })();
+    if (!capturedIsQuickTest) {
+      (async () => {
+        const token = await getToken();
+        try {
+          await fetch(`${API_URL}/api/tests/submit`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...(token ? { Authorization: `Bearer ${token}` } : {})
+            },
+            body: JSON.stringify({
+              paperId: capturedPaperId,
+              answers: capturedAnswers,
+              timeTakenSeconds: capturedTime
+            })
+          });
+          // Check for first-test badge
+          const prevCount = Number(localStorage.getItem("testCount") ?? "0");
+          const newCount = prevCount + 1;
+          localStorage.setItem("testCount", String(newCount));
+          if (prevCount === 0) setBadgeEarned("🚀 First Step badge earned! Check your achievements on the dashboard.");
+          else if (newCount === 5) setBadgeEarned("🔁 On a Roll badge earned! You've completed 5 tests.");
+          else if (newCount === 10) setBadgeEarned("💪 Dedicated badge earned! 10 tests done.");
+          else if (capturedPct >= 90) setBadgeEarned("🎯 Sharpshooter badge earned! Great score!");
+          else if (capturedPct === 100) setBadgeEarned("⭐ Perfect Score badge earned!");
+        } catch (e) {
+          console.warn("Test submit failed:", e);
+        }
+      })();
+    }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function downloadPdf() {
@@ -179,7 +185,9 @@ export function ResultsScreen({
     <div className="w-full max-w-5xl">
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-white to-slate-50 shadow-sm">
         <div className="bg-gradient-hero px-6 py-5">
-          <p className="text-xs font-semibold uppercase tracking-widest text-brand-200">Result</p>
+          <p className="text-xs font-semibold uppercase tracking-widest text-brand-200">
+            {isQuickTest ? "Quick Test Result" : "Result"}
+          </p>
           <h2 className="mt-0.5 text-lg font-bold text-white">
             Class {config.grade} {config.subject} · {config.difficulty}
           </h2>
@@ -195,15 +203,17 @@ export function ResultsScreen({
           </div>
 
           <div className="mt-6 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={downloadPdf}
-              disabled={downloading}
-              className="inline-flex items-center gap-2 rounded-xl bg-cta-600 px-4 py-2.5 text-sm font-bold text-white shadow-md shadow-cta-600/20 transition hover:bg-cta-700 disabled:cursor-not-allowed disabled:bg-slate-400"
-            >
-              <Download className="h-4 w-4" />
-              {downloading ? "Generating PDF…" : "Download PDF"}
-            </button>
+            {!isQuickTest && (
+              <button
+                type="button"
+                onClick={downloadPdf}
+                disabled={downloading}
+                className="inline-flex items-center gap-2 rounded-xl bg-cta-600 px-4 py-2.5 text-sm font-bold text-white shadow-md shadow-cta-600/20 transition hover:bg-cta-700 disabled:cursor-not-allowed disabled:bg-slate-400"
+              >
+                <Download className="h-4 w-4" />
+                {downloading ? "Generating PDF…" : "Download PDF"}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -341,6 +351,8 @@ export function ResultsScreen({
             grade={config.grade}
             tutorQuota={tutorQuota}
             simulationMode={simulationMode}
+            explanationsLocked={result.explanationsLocked}
+            onUpgradeClick={onUpgradeClick}
             onQuotaUpdate={(newCount) => {
               if (tutorQuota) {
                 setTutorQuota({ ...tutorQuota, freeChatsUsed: newCount });
