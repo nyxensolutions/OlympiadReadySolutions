@@ -46,6 +46,18 @@ public class PapersController : ControllerBase
         {
             var user = await _users.GetOrSyncAsync(User, ct);
 
+            if (req.MistakesOnly
+                && !await _subs.HasUnlockedSubjectAsync(user.UserId, req.Grade, req.Subject, ct)
+                && !await _subs.IsSchoolPilotActiveAsync(user.UserId, ct))
+            {
+                return StatusCode(StatusCodes.Status402PaymentRequired, new
+                {
+                    code = "MISTAKES_REQUIRES_PLAN",
+                    message = $"Practising your mistakes is part of a paid plan. Unlock Class {req.Grade} {req.Subject} — plans start at ₹49/week.",
+                    upgrade = true
+                });
+            }
+
             bool isAllowed = await _subs.CanGenerateOnlineTestAsync(user.UserId, req.Grade, req.Subject, ct);
             if (!isAllowed)
             {

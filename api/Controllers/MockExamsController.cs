@@ -116,7 +116,7 @@ public class MockExamsController : ControllerBase
             // No extra gate here — the per-exam count check below is the only limit for free users.
         }
 
-        int mockExamLimit = (isSubscribed || onSchoolPilot) ? 7 : 1;
+        int mockExamLimit = (isSubscribed || onSchoolPilot) ? 7 : SubscriptionService.GlobalFreeMockExamsLimit;
 
         DateTime startOfWeek = DateTime.UtcNow;
         if (isSubscribed || onSchoolPilot)

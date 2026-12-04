@@ -9,6 +9,7 @@ public class SubscriptionService
 {
     public const int GlobalFreeAttemptsLimit = 1;
     public const int GlobalFreeQuickTestsLimit = 5;
+    public const int GlobalFreeMockExamsLimit = 1;
 
     // All users share the same 1-paper free limit (Olympiad season, Nov 2026+).
     public static int GetEffectiveLimit(User user) => GlobalFreeAttemptsLimit;
@@ -492,6 +493,10 @@ public class SubscriptionService
 
         int quickTestsUsed = user?.QuickTestsUsed ?? 0;
 
+        // Free mock exam allowance is lifetime; mirrors the count in MockExamsController.
+        int mockExamsUsed = isPaidUser ? 0 : await _db.Papers
+            .CountAsync(p => p.UserId == userId && p.Title != null && p.Title.StartsWith("Mock Exam"), ct);
+
         return new
         {
             tier,
@@ -515,7 +520,9 @@ public class SubscriptionService
             showUpgradeNudge,
             quickTestsUsed,
             quickTestsLimit = GlobalFreeQuickTestsLimit,
-            quickTestsLeft = Math.Max(0, GlobalFreeQuickTestsLimit - quickTestsUsed)
+            quickTestsLeft = Math.Max(0, GlobalFreeQuickTestsLimit - quickTestsUsed),
+            mockExamsUsed,
+            mockExamsLimit = GlobalFreeMockExamsLimit
         };
     }
 }
