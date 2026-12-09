@@ -322,6 +322,8 @@ public class GooglePlayBillingController : ControllerBase
         var userId = tx.UserId;
         var plan = tx.PlanName ?? "";
         var amount = tx.AmountInPaise;
+        var grade = tx.Grade;
+        var orderId = tx.GoogleOrderId;
         _ = Task.Run(async () =>
         {
             try
@@ -331,6 +333,7 @@ public class GooglePlayBillingController : ControllerBase
                 var user = await db.Users.FindAsync(userId);
                 if (user == null) return;
                 var email = scope.ServiceProvider.GetRequiredService<IEmailService>();
+                await email.SendAdminPurchaseAlertAsync(Provider, user.Email, user.FullName, plan, amount, grade, subjects, orderId);
                 await email.SendSubscriptionReceiptAsync(user.Email, user.FullName ?? "User", plan, amount, subjects);
             }
             catch (Exception ex)

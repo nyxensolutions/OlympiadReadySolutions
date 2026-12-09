@@ -15,6 +15,7 @@ public interface IEmailService
     Task SendSubscriptionCancelledAsync(string toEmail, string toName, string planName);
     Task SendPaywallHitEmailAsync(string toEmail, string toName);
     Task SendTrialExpiredEmailAsync(string toEmail, string toName);
+    Task SendAdminPurchaseAlertAsync(string provider, string buyerEmail, string? buyerName, string planName, int amountInPaise, int grade, List<string> subjects, string? orderId);
 }
 
 public class BrevoEmailService : IEmailService
@@ -24,6 +25,7 @@ public class BrevoEmailService : IEmailService
     private readonly string _apiKey;
     private readonly string _senderEmail;
     private readonly string _senderName;
+    private readonly string _adminAlertEmail;
 
     public BrevoEmailService(IHttpClientFactory httpFactory, IConfiguration config, ILogger<BrevoEmailService> log)
     {
@@ -32,6 +34,43 @@ public class BrevoEmailService : IEmailService
         _apiKey = config["Brevo:ApiKey"] ?? "";
         _senderEmail = config["Brevo:SenderEmail"] ?? "no-reply@olympiadready.com";
         _senderName = config["Brevo:SenderName"] ?? "OlympiadReady";
+        _adminAlertEmail = config["Brevo:AdminAlertEmail"] ?? "nyxencloud@gmail.com";
+    }
+
+    public async Task SendAdminPurchaseAlertAsync(string provider, string buyerEmail, string? buyerName, string planName, int amountInPaise, int grade, List<string> subjects, string? orderId)
+    {
+        if (string.IsNullOrWhiteSpace(_apiKey)) return;
+
+        string amount = (amountInPaise / 100m).ToString("0.##");
+        string enc(string? s) => System.Net.WebUtility.HtmlEncode(s ?? "");
+        string htmlContent = $@"
+        <div style=""font-family:'Segoe UI',Tahoma,sans-serif;max-width:560px;color:#333;"">
+            <h2 style=""color:#16a34a;margin:0 0 12px;"">New purchase: ₹{amount}</h2>
+            <table style=""border-collapse:collapse;font-size:14px;"">
+                <tr><td style=""padding:4px 12px 4px 0;color:#64748b;"">Provider</td><td>{enc(provider)}</td></tr>
+                <tr><td style=""padding:4px 12px 4px 0;color:#64748b;"">Plan</td><td>{enc(planName)}</td></tr>
+                <tr><td style=""padding:4px 12px 4px 0;color:#64748b;"">Class</td><td>{grade}</td></tr>
+                <tr><td style=""padding:4px 12px 4px 0;color:#64748b;"">Subjects</td><td>{enc(string.Join(", ", subjects))}</td></tr>
+                <tr><td style=""padding:4px 12px 4px 0;color:#64748b;"">Buyer</td><td>{enc(buyerName)} &lt;{enc(buyerEmail)}&gt;</td></tr>
+                <tr><td style=""padding:4px 12px 4px 0;color:#64748b;"">Order ID</td><td>{enc(orderId)}</td></tr>
+                <tr><td style=""padding:4px 12px 4px 0;color:#64748b;"">Time (UTC)</td><td>{DateTime.UtcNow:yyyy-MM-dd HH:mm}</td></tr>
+            </table>
+        </div>";
+
+        var payload = new
+        {
+            sender = new { name = _senderName, email = _senderEmail },
+            to = new[] { new { email = _adminAlertEmail, name = "OlympiadReady Admin" } },
+            subject = $"💰 New {provider} purchase: ₹{amount} — {planName}",
+            htmlContent
+        };
+        try
+        {
+            var res = await CreateClient().PostAsJsonAsync("smtp/email", payload);
+            if (!res.IsSuccessStatusCode)
+                _log.LogError("Admin purchase alert failed: {Status}", res.StatusCode);
+        }
+        catch (Exception ex) { _log.LogError(ex, "Exception sending admin purchase alert"); }
     }
 
     private HttpClient CreateClient()
