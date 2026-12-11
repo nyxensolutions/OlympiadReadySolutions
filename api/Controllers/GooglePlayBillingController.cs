@@ -79,22 +79,88 @@ public class GooglePlayBillingController : ControllerBase
                 return BadRequest("Each subject can only be selected once.");
         }
 
-        var subjectsToCheck = isChampion ? gradeSubjects : req.Subjects;
-        var alreadyActive = new List<string>();
-        foreach (var subject in subjectsToCheck)
-        {
-            if (await _subs.HasUnlockedSubjectAsync(user.UserId, req.Grade, subject, ct))
-                alreadyActive.Add(subject);
-        }
-        if (!isChampion && alreadyActive.Count > 0)
-            return BadRequest($"You already have an active subscription for Class {req.Grade} {alreadyActive[0]}.");
-        if (isChampion && alreadyActive.Count == subjectsToCheck.Count)
-            return BadRequest($"You already have an active Champion subscription for Class {req.Grade}.");
+        (int AmountInPaise, string Currency, int Days, string DisplayName) pricing;
+        try { pricing = _pricing.CalculatePrice(req.BillingCycle, req.Subjects); }
+        catch (ArgumentException ex) { return BadRequest(ex.Message); }
 
-        bool isWeekly = string.Equals(req.BillingCycle, "Weekly", StringComparison.OrdinalIgnoreCase);
-        if (isChampion && isWeekly)
-            return BadRequest("Champion plan is not available on weekly billing.");
-        var pricing = _pricing.CalculatePrice(req.BillingCycle, req.Subjects);
+        var productId = GooglePlayService.ProductIdFor(isChampion, req.Subjects.Count);
+        string? oldPurchaseToken = null;
+        string? oldProductId = null;
+
+        if (isChampion)
+        {
+            var activeCount = 0;
+            foreach (var subject in gradeSubjects)
+                if (await _subs.HasUnlockedSubjectAsync(user.UserId, req.Grade, subject, ct)) activeCount++;
+            if (activeCount == gradeSubjects.Count)
+                return BadRequest($"You already have an active Champion subscription for Class {req.Grade}.");
+        }
+        else
+        {
+            var now = DateTime.UtcNow;
+            var activeRows = await _db.Subscriptions
+                .Where(s => s.UserId == user.UserId && s.Grade == req.Grade && s.EndDate > now)
+                .ToListAsync(ct);
+
+            var playTokensToReplace = new HashSet<string>();
+            foreach (var subject in req.Subjects)
+            {
+                var existing = activeRows
+                    .Where(s => string.Equals(s.Subject, subject, StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(s => s.EndDate)
+                    .FirstOrDefault();
+                if (existing == null) continue;
+
+                int existingDays = (int)(existing.EndDate - existing.StartDate).TotalDays;
+                if (pricing.Days <= existingDays)
+                    return BadRequest($"You already have an active plan for Class {req.Grade} {subject}.");
+
+                // Longer plan = upgrade. A website plan is simply superseded after payment;
+                // a Google Play plan has to be replaced through Google.
+                if (existing.Provider == Provider && !string.IsNullOrEmpty(existing.GooglePurchaseToken))
+                    playTokensToReplace.Add(existing.GooglePurchaseToken);
+            }
+
+            if (playTokensToReplace.Count > 1)
+                return BadRequest("These subjects are on different Google Play plans. Upgrade them one plan at a time.");
+
+            if (playTokensToReplace.Count == 1)
+            {
+                var token = playTokensToReplace.First();
+                var tokenSubjects = activeRows.Where(s => s.GooglePurchaseToken == token)
+                    .Select(s => s.Subject).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                bool sameSubjects = tokenSubjects.Count == req.Subjects.Count &&
+                    tokenSubjects.All(s => req.Subjects.Contains(s, StringComparer.OrdinalIgnoreCase));
+                if (!sameSubjects)
+                    return BadRequest("To upgrade, choose exactly the same subjects as your current Google Play plan.");
+
+                oldPurchaseToken = token;
+                oldProductId = await _db.PaymentTransactions
+                    .Where(t => t.Provider == Provider && t.GooglePurchaseToken == token && t.GoogleProductId != null)
+                    .Select(t => t.GoogleProductId)
+                    .FirstOrDefaultAsync(ct);
+                if (oldProductId == null)
+                    return BadRequest("We couldn't find your current Google Play plan. Please contact support@olympiadready.com.");
+            }
+            else
+            {
+                // Google Play lets an account own each subscription product only once at a time.
+                var ownedTokens = activeRows
+                    .Where(s => s.Provider == Provider && s.GooglePurchaseToken != null)
+                    .Select(s => s.GooglePurchaseToken!).Distinct().ToList();
+                bool ownsSameProduct = ownedTokens.Count > 0 && await _db.PaymentTransactions.AnyAsync(t =>
+                    t.Provider == Provider && t.GoogleProductId == productId &&
+                    t.GooglePurchaseToken != null && ownedTokens.Contains(t.GooglePurchaseToken), ct);
+                if (ownsSameProduct)
+                    return BadRequest($"You already have a {req.Subjects.Count}-subject plan on Google Play, and Google allows only one at a time. Please buy this subject on olympiadready.com instead.");
+            }
+        }
+
+        // An earlier order the app never completed is superseded by this one.
+        var stalePending = await _db.PaymentTransactions
+            .Where(t => t.UserId == user.UserId && t.Provider == Provider && t.Status == "Pending")
+            .ToListAsync(ct);
+        foreach (var stale in stalePending) stale.Status = "Abandoned";
 
         var tx = new PaymentTransaction
         {
@@ -107,7 +173,7 @@ public class GooglePlayBillingController : ControllerBase
             Grade = req.Grade,
             Subjects = isChampion ? "All" : string.Join(",", req.Subjects),
             Days = pricing.Days,
-            GoogleProductId = GooglePlayService.ProductIdFor(isChampion, req.Subjects.Count),
+            GoogleProductId = productId,
             GoogleBasePlanId = GooglePlayService.BasePlanIdFor(req.BillingCycle ?? "Monthly"),
             CreatedAt = DateTime.UtcNow,
         };
@@ -122,7 +188,38 @@ public class GooglePlayBillingController : ControllerBase
             obfuscatedProfileId = tx.TransactionId.ToString("N"),
             amountInPaise = tx.AmountInPaise,
             planDisplayName = tx.PlanName,
+            oldPurchaseToken,
+            oldProductId,
         });
+    }
+
+    /// <summary>
+    /// The app reports a purchase that ended without payment, so the order isn't left "Pending".
+    /// A later confirmation from Google (e.g. a slow UPI payment) still grants it.
+    /// </summary>
+    [HttpPost("abandon")]
+    public async Task<IActionResult> Abandon([FromBody] GooglePlayAbandonRequest req, CancellationToken ct)
+    {
+        if (!Guid.TryParseExact(req.TransactionId, "N", out var txId))
+            return BadRequest("Invalid transaction id.");
+
+        var user = await _users.GetOrSyncAsync(User, ct);
+        var tx = await _db.PaymentTransactions.FirstOrDefaultAsync(
+            t => t.TransactionId == txId && t.UserId == user.UserId && t.Provider == Provider, ct);
+        if (tx == null) return NotFound();
+        if (tx.Status != "Pending") return Ok();
+
+        tx.Status = req.Reason switch
+        {
+            "cancelled" => "Cancelled",
+            "unavailable" => "Unavailable",
+            _ => "Failed",
+        };
+        await _db.SaveChangesAsync(ct);
+
+        _log.LogWarning("Google Play order {TxId} ended without payment: {Reason} (code {Code}) {Message}",
+            tx.TransactionId, tx.Status, req.Code, req.Message);
+        return Ok();
     }
 
     [HttpPost("verify")]
@@ -217,9 +314,41 @@ public class GooglePlayBillingController : ControllerBase
 
     private enum SyncOutcome { Granted, Pending, NotActive, WrongAccount, NoMatch }
 
-    private record SyncResult(SyncOutcome Outcome, string? PlanName = null, DateTime? EndDateUtc = null);
+    private record SyncResult(SyncOutcome Outcome, string? PlanName = null, DateTime? EndDateUtc = null)
+    {
+        public Func<Task>? AfterCommit { get; init; }
+    }
 
+    /// <summary>
+    /// The app's /verify and Google's RTDN often arrive for the same purchase at the same moment.
+    /// A per-token app lock serialises them so a purchase is granted (and emailed) exactly once.
+    /// </summary>
     private async Task<SyncResult> SyncPurchaseAsync(
+        string token, SubscriptionPurchaseV2 purchase, Guid? expectedUserId, CancellationToken ct)
+    {
+        var lockName = "gplay:" + Convert.ToHexString(
+            System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+
+        var strategy = _db.Database.CreateExecutionStrategy();
+        var result = await strategy.ExecuteAsync(async () =>
+        {
+            _db.ChangeTracker.Clear();
+            await using var trx = await _db.Database.BeginTransactionAsync(ct);
+            await _db.Database.ExecuteSqlInterpolatedAsync($@"
+                DECLARE @r int;
+                EXEC @r = sp_getapplock @Resource = {lockName}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 20000;
+                IF @r < 0 THROW 51000, 'Could not lock Google Play purchase', 1;", ct);
+            var r = await SyncPurchaseLockedAsync(token, purchase, expectedUserId, ct);
+            await trx.CommitAsync(ct);
+            return r;
+        });
+
+        if (result.AfterCommit != null)
+            await result.AfterCommit();
+        return result;
+    }
+
+    private async Task<SyncResult> SyncPurchaseLockedAsync(
         string token, SubscriptionPurchaseV2 purchase, Guid? expectedUserId, CancellationToken ct)
     {
         var ids = purchase.ExternalAccountIdentifiers;
@@ -302,18 +431,42 @@ public class GooglePlayBillingController : ControllerBase
         await _subs.SyncGooglePlayEntitlementAsync(
             tx.UserId, tx.Grade, subjects, token, endDate, autoRenewing, tx.AmountInPaise, ct);
 
+        // A plan change (e.g. weekly → monthly) replaces the old Google Play purchase.
+        if (firstGrant && !string.IsNullOrEmpty(purchase.LinkedPurchaseToken))
+        {
+            var replaced = await _db.Subscriptions
+                .Where(s => s.GooglePurchaseToken == purchase.LinkedPurchaseToken && s.EndDate > DateTime.UtcNow)
+                .ToListAsync(ct);
+            foreach (var row in replaced)
+            {
+                row.EndDate = DateTime.UtcNow;
+                row.IsAutoRenewing = false;
+            }
+            await _db.SaveChangesAsync(ct);
+        }
+
         if (hasAccess && purchase.AcknowledgementState == "ACKNOWLEDGEMENT_STATE_PENDING")
         {
             // Google refunds unacknowledged purchases after 3 days.
             await _play.AcknowledgeAsync(lineItem.ProductId, token, ct);
         }
 
-        if (firstGrant)
-            SendReceiptInBackground(tx, subjects);
-
-        return hasAccess
+        var granted = hasAccess
             ? new SyncResult(SyncOutcome.Granted, tx.PlanName, endDate)
             : new SyncResult(SyncOutcome.NotActive);
+
+        if (!firstGrant)
+            return granted;
+
+        return granted with
+        {
+            AfterCommit = async () =>
+            {
+                SendReceiptInBackground(tx, subjects);
+                await _subs.CancelSupersededRazorpayRenewalsAsync(
+                    _pricing, _log, tx.UserId, tx.Grade, subjects, keepSubscriptionId: null, ct);
+            }
+        };
     }
 
     private void SendReceiptInBackground(PaymentTransaction tx, List<string> subjects)
@@ -377,6 +530,14 @@ public class GooglePlayBillingController : ControllerBase
 public class GooglePlayVerifyRequest
 {
     public string PurchaseToken { get; set; } = "";
+}
+
+public class GooglePlayAbandonRequest
+{
+    public string TransactionId { get; set; } = "";
+    public string Reason { get; set; } = "";
+    public string? Code { get; set; }
+    public string? Message { get; set; }
 }
 
 public class PubSubPushEnvelope

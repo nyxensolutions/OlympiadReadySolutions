@@ -448,6 +448,42 @@ public class SubscriptionService
     }
 
     /// <summary>
+    /// After a new purchase succeeds, stops renewal of Razorpay subscriptions it makes redundant.
+    /// A Razorpay subscription is cancelled only if every subject it still covers is in the new
+    /// purchase, so a multi-subject plan is never cut short for subjects the user didn't re-buy.
+    /// </summary>
+    public async Task CancelSupersededRazorpayRenewalsAsync(
+        RazorpayService razorpay, ILogger log, Guid userId, int grade,
+        IReadOnlyCollection<string> purchasedSubjects, string? keepSubscriptionId, CancellationToken ct)
+    {
+        var rows = await _db.Subscriptions
+            .Where(s => s.UserId == userId && s.Grade == grade && s.IsAutoRenewing
+                     && s.RazorpaySubscriptionId != null && s.RazorpaySubscriptionId != keepSubscriptionId
+                     && s.EndDate > DateTime.UtcNow)
+            .ToListAsync(ct);
+
+        var superseded = rows
+            .GroupBy(r => r.RazorpaySubscriptionId!)
+            .Where(g => g.All(r => purchasedSubjects.Contains(r.Subject, StringComparer.OrdinalIgnoreCase)));
+
+        bool changed = false;
+        foreach (var grp in superseded)
+        {
+            try
+            {
+                await razorpay.CancelSubscriptionAsync(grp.Key, ct);
+                foreach (var r in grp) r.IsAutoRenewing = false;
+                changed = true;
+            }
+            catch (Exception ex)
+            {
+                log.LogWarning(ex, "Could not cancel superseded Razorpay subscription {SubId}", grp.Key);
+            }
+        }
+        if (changed) await _db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
     /// Returns a summary of the user's active unlocks and free attempts.
     /// </summary>
     public async Task<object> GetSubscriptionSummaryAsync(Guid userId, CancellationToken ct = default)

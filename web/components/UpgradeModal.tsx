@@ -63,7 +63,14 @@ export function UpgradeModal({
     setSelectedSubjects((prev) => prev.filter((s) => availableSubjects.includes(s as any) || s === "All"));
   }, [availableSubjects]);
 
-  const isAllSelected = selectedSubjects.includes("All") || selectedSubjects.length === availableSubjects.length;
+  const isWeekly = billingCycle === "Weekly";
+  // Champion (All Subjects) is not sold weekly; on weekly, every subject picked individually is ₹49 each.
+  const isAllSelected = !isWeekly && (selectedSubjects.includes("All") || selectedSubjects.length === availableSubjects.length);
+
+  function selectBillingCycle(cycle: "Weekly" | "Monthly" | "Annual") {
+    setBillingCycle(cycle);
+    if (cycle === "Weekly") setSelectedSubjects((prev) => prev.filter((s) => s !== "All"));
+  }
 
   function handleToggleSubject(subj: string) {
     if (isAllSelected && subj !== "All") {
@@ -93,18 +100,13 @@ export function UpgradeModal({
   // Champion (All subjects): ₹649/mo · ₹3,999/yr (fixed).
   // Linear: ₹129/subject/month, 10% off for 3+, annual = monthly × 8.
   const isAnnual  = billingCycle === "Annual";
-  const isWeekly  = billingCycle === "Weekly";
-  const count = isAllSelected ? availableSubjects.length : selectedSubjects.length;
+  const count = isAllSelected ? availableSubjects.length : selectedSubjects.filter((s) => s !== "All").length;
 
-  // If weekly is selected, Champion is not available — treat as 0 subjects selected
-  const isChampion = isAllSelected && !isWeekly;
-  const weeklyBlockedForChampion = isAllSelected && isWeekly;
+  const isChampion = isAllSelected;
   let price = 0;
   let monthlyEquiv = 0;  // shown as "= ₹X/month" anchor under annual price
 
-  if (weeklyBlockedForChampion) {
-    price = 0; // show "select specific subjects" message
-  } else if (isChampion) {
+  if (isChampion) {
     price        = isAnnual ? 3999 : 649;
     monthlyEquiv = isAnnual ? Math.round(3999 / 12) : 0;
   } else if (count > 0) {
@@ -122,7 +124,7 @@ export function UpgradeModal({
   if (!open) return null;
 
   async function startCheckout() {
-    if (weeklyBlockedForChampion || count === 0) {
+    if (count === 0) {
       setError("Please select at least one subject.");
       return;
     }
@@ -136,7 +138,7 @@ export function UpgradeModal({
       const token = await getToken();
       
       // Champion = send ["All"] sentinel; backend expands to every subject for the grade
-      const payloadSubjects = isAllSelected ? ["All"] : selectedSubjects;
+      const payloadSubjects = isAllSelected ? ["All"] : selectedSubjects.filter((s) => s !== "All");
 
       const res = await fetch(`${API_URL}/api/billing/checkout`, {
         method: "POST",
@@ -280,13 +282,18 @@ export function UpgradeModal({
                     <div className="grid grid-cols-2 gap-1.5">
                       <button
                         onClick={() => handleToggleSubject("All")}
+                        disabled={isWeekly}
+                        title={isWeekly ? "Champion (All Subjects) is not available on the weekly plan" : undefined}
                         className={`relative flex items-center justify-between rounded-lg border p-2.5 text-xs font-medium transition-colors ${
-                          isAllSelected
+                          isWeekly
+                            ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
+                            : isAllSelected
                             ? "border-purple-600 bg-purple-50 text-purple-900 shadow-sm"
                             : "border-slate-200 hover:border-purple-300 hover:bg-purple-50/50 text-slate-700 bg-white"
                         }`}
                       >
                         All Subjects
+                        {isWeekly && <span className="text-[10px] font-normal">Not on weekly</span>}
                         {isAllSelected && <Check className="h-3.5 w-3.5 text-purple-600 shrink-0" />}
                       </button>
                       
@@ -318,7 +325,7 @@ export function UpgradeModal({
                 <div className="flex justify-center">
                   <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-1">
                     <button
-                      onClick={() => setBillingCycle("Weekly")}
+                      onClick={() => selectBillingCycle("Weekly")}
                       className={`rounded-md px-3 py-1 text-xs font-medium transition-all ${
                         billingCycle === "Weekly" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
                       }`}
@@ -326,7 +333,7 @@ export function UpgradeModal({
                       Weekly
                     </button>
                     <button
-                      onClick={() => setBillingCycle("Monthly")}
+                      onClick={() => selectBillingCycle("Monthly")}
                       className={`rounded-md px-3 py-1 text-xs font-medium transition-all ${
                         billingCycle === "Monthly" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
                       }`}
@@ -334,7 +341,7 @@ export function UpgradeModal({
                       Monthly
                     </button>
                     <button
-                      onClick={() => setBillingCycle("Annual")}
+                      onClick={() => selectBillingCycle("Annual")}
                       className={`rounded-md px-3 py-1 text-xs font-medium transition-all ${
                         billingCycle === "Annual" ? "bg-white text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"
                       }`}
@@ -346,35 +353,32 @@ export function UpgradeModal({
                     </button>
                   </div>
                 </div>
+                {isWeekly && (
+                  <p className="mt-2 text-center text-xs text-slate-500">
+                    <Info className="inline h-3.5 w-3.5 mr-1 mb-0.5" />
+                    Champion (All Subjects) is not available on the weekly plan. Pick the subjects you need at ₹49 each.
+                  </p>
+                )}
 
                 {/* Pricing Display */}
                 <div className="my-auto py-4 text-center">
-                  {weeklyBlockedForChampion ? (
-                    <p className="text-sm text-slate-500">
-                      Weekly plan is per-subject only.
-                      <br />Select specific subjects below.
-                    </p>
-                  ) : (
-                    <>
-                      <div className="flex items-end justify-center gap-1.5">
-                        <span className="text-3xl font-bold text-slate-900">₹{price > 0 ? price : "—"}</span>
-                        <span className="text-sm font-medium text-slate-500 mb-0.5">
-                          / {isAnnual ? "yr" : isWeekly ? "wk" : "mo"}
-                        </span>
-                      </div>
-                      {isWeekly && count > 0 && (
-                        <p className="mt-0.5 text-xs font-semibold text-brand-600">₹49 × {count} subject{count > 1 ? "s" : ""} · 7-day access</p>
-                      )}
-                      {isAnnual && monthlyEquiv > 0 && (
-                        <p className="mt-0.5 text-xs font-semibold text-brand-600">= ₹{monthlyEquiv}/month</p>
-                      )}
-                    </>
+                  <div className="flex items-end justify-center gap-1.5">
+                    <span className="text-3xl font-bold text-slate-900">₹{price > 0 ? price : "—"}</span>
+                    <span className="text-sm font-medium text-slate-500 mb-0.5">
+                      / {isAnnual ? "yr" : isWeekly ? "wk" : "mo"}
+                    </span>
+                  </div>
+                  {isWeekly && count > 0 && (
+                    <p className="mt-0.5 text-xs font-semibold text-brand-600">₹49 × {count} subject{count > 1 ? "s" : ""} · 7-day access</p>
+                  )}
+                  {isAnnual && monthlyEquiv > 0 && (
+                    <p className="mt-0.5 text-xs font-semibold text-brand-600">= ₹{monthlyEquiv}/month</p>
                   )}
                 </div>
 
                 {/* Actions & CTA */}
                 <div>
-                  {weeklyBlockedForChampion || count === 0 ? (
+                  {count === 0 ? (
                     <p className="text-center text-sm text-slate-400 py-2">
                       ← Select a subject to see pricing
                     </p>

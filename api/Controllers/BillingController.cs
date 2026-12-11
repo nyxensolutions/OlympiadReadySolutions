@@ -140,6 +140,12 @@ public class BillingController : ControllerBase
                         : string.Equals(req.BillingCycle, "Weekly",  StringComparison.OrdinalIgnoreCase) ? 7
                         : 30;
 
+        // Validate the plan before any other work (e.g. Champion is not sold weekly).
+        try { _razorpay.CalculatePrice(req.BillingCycle, req.Subjects); }
+        catch (ArgumentException ex) { return BadRequest(ex.Message); }
+
+        // Superseded auto-renewals are cancelled in Verify/Webhook once payment succeeds, never here:
+        // an abandoned checkout must leave the user's current plan untouched.
         if (isChampion)
         {
             // Block only if user already has an active Champion subscription (not individual subs)
@@ -159,31 +165,12 @@ public class BillingController : ControllerBase
                 if (champStillActive)
                     return BadRequest($"You already have an active Champion subscription for Class {req.Grade}.");
             }
-
-            // Cancel any individual auto-renewing subscriptions for this grade —
-            // they would become redundant and double-charge the user going forward.
-            var individualAutoRenewing = await _db.Subscriptions
-                .Where(s => s.UserId == user.UserId && s.Grade == req.Grade
-                         && s.IsAutoRenewing && s.RazorpaySubscriptionId != null
-                         && s.EndDate > DateTime.UtcNow)
-                .ToListAsync(ct);
-
-            foreach (var grp in individualAutoRenewing
-                .Where(s => s.RazorpaySubscriptionId != null)
-                .GroupBy(s => s.RazorpaySubscriptionId))
-            {
-                try { await _razorpay.CancelSubscriptionAsync(grp.Key!, ct); }
-                catch (Exception ex) { _log.LogWarning(ex, "Could not cancel individual sub {SubId} during Champion upgrade", grp.Key); }
-                foreach (var s in grp) s.IsAutoRenewing = false;
-            }
-            if (individualAutoRenewing.Any()) await _db.SaveChangesAsync(ct);
         }
         else
         {
-            // For non-Champion: determine which requested subjects are already covered
-            // by an equal-or-longer active plan (same/downgrade) vs shorter plan (upgrade).
+            // For non-Champion: skip subjects already covered by an equal-or-longer active plan;
+            // a shorter plan (e.g. weekly → monthly) is an upgrade and is allowed.
             var subjectsToSkip    = new List<string>();
-            var subIdsToCancel    = new List<string>();
 
             foreach (var subject in req.Subjects)
             {
@@ -201,31 +188,9 @@ public class BillingController : ControllerBase
 
                 int approxExistingDays = (int)(existingSub.EndDate - existingSub.StartDate).TotalDays;
 
-                if (newPlanDays > approxExistingDays)
-                {
-                    // Upgrade path (e.g. weekly → monthly): allow, but cancel the existing auto-renew
-                    if (existingSub.IsAutoRenewing && !string.IsNullOrEmpty(existingSub.RazorpaySubscriptionId))
-                        subIdsToCancel.Add(existingSub.RazorpaySubscriptionId!);
-                }
-                else
-                {
-                    // Same tier or downgrade: skip this subject
+                if (newPlanDays <= approxExistingDays)
                     subjectsToSkip.Add(subject);
-                }
             }
-
-            // Cancel auto-renewing subs for subjects being upgraded
-            foreach (var subId in subIdsToCancel.Distinct())
-            {
-                try
-                {
-                    await _razorpay.CancelSubscriptionAsync(subId, ct);
-                    var subs = await _db.Subscriptions.Where(s => s.RazorpaySubscriptionId == subId).ToListAsync(ct);
-                    foreach (var s in subs) s.IsAutoRenewing = false;
-                }
-                catch (Exception ex) { _log.LogWarning(ex, "Could not cancel sub {SubId} during upgrade", subId); }
-            }
-            if (subIdsToCancel.Any()) await _db.SaveChangesAsync(ct);
 
             // Keep only subjects not already covered at equal/higher tier
             req.Subjects = req.Subjects
@@ -328,6 +293,9 @@ public class BillingController : ControllerBase
         transaction.Status = "Success";
         transaction.RazorpayPaymentId = req.PaymentId;
         await _db.SaveChangesAsync(ct);
+
+        await _subs.CancelSupersededRazorpayRenewalsAsync(
+            _razorpay, _log, user.UserId, transaction.Grade, subjects, transaction.RazorpaySubscriptionId, ct);
 
         _log.LogInformation(
             "User {UserId} upgraded to {DisplayName} for {Days} days via payment {PaymentId}",
@@ -453,6 +421,9 @@ public class BillingController : ControllerBase
                 transaction.Status = "Success";
                 transaction.RazorpayPaymentId = paymentId;
                 await _db.SaveChangesAsync(ct);
+
+                await _subs.CancelSupersededRazorpayRenewalsAsync(
+                    _razorpay, _log, user.UserId, transaction.Grade, subjects, transaction.RazorpaySubscriptionId, ct);
 
                 var emailStr  = user.Email;
                 var nameStr   = user.FullName ?? "User";
